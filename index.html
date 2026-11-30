@@ -1,4 +1,4 @@
-<!doctype html><html><head><title>Dustline</title><script>window.DUSTLINE_BUILD="f421134a3ff3";</script><script src="config.js?v=f421134a3ff3"></script><script src="vendor/firebase-app-compat.js"></script><script src="vendor/firebase-auth-compat.js"></script><script src="rest-db.js?v=f421134a3ff3"></script><script src="claude-shim.js?v=f421134a3ff3"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><title>Dustline</title><script>window.DUSTLINE_BUILD="9d330d1b069b";</script><script src="config.js?v=9d330d1b069b"></script><script src="vendor/firebase-app-compat.js"></script><script src="vendor/firebase-auth-compat.js"></script><script src="rest-db.js?v=9d330d1b069b"></script><script src="claude-shim.js?v=9d330d1b069b"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
 /* ---------- Holo lobby: a blue holographic HUD skin for the home screen ----------
    Thin cyan line-work, glowing edges and slow rotating rings, kept to the edges and behind the operator so the
@@ -8160,6 +8160,74 @@ function charSkin(tint){
   const t=new THREE.CanvasTexture(c);t.flipY=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=maxAniso;
   return CHAR.skinCache[tint]=t;
 }
+/* ---------- Soldier kit: real-world gear fitted to whatever rigged model is in use ----------
+   Measured once per character from its own mesh (so it fits the Vanguard, the operators and imported models):
+   front and back plates with side panels, three rifle-magazine pouches, a hydration pack, a radio with antenna,
+   a belt with pouches, a drop-leg holster with pistol grip, knee pads, and on the helmet an NVG mount with the
+   tubes folded up, a counterweight pouch and a headset. Built in each bone's own space and merged per bone and
+   material, so it rides the animation for a handful of draw calls. Cloth takes the map's camo. */
+function kitFor(C){
+  if(C.kit!==undefined)return C.kit;C.kit=null;
+  try{
+    const tpl=C.tpl;tpl.updateMatrixWorld(true);
+    const bone=k=>C.bones[k]?tpl.getObjectByName(C.bones[k]):null;
+    const wp=k=>{const b=bone(k);return b?b.getWorldPosition(new V3()):null;};
+    const V=[];tpl.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position){const p=o.geometry.attributes.position,st=Math.max(1,Math.floor(p.count/14000));
+      for(let i=0;i<p.count;i+=st)V.push(new V3().fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld));}});
+    const slice=(y0,y1,f)=>{const r={x0:1e9,x1:-1e9,z0:1e9,z1:-1e9,y1:-1e9,n:0};for(const v of V)if(v.y>=y0&&v.y<=y1&&(!f||f(v))){r.n++;r.x0=Math.min(r.x0,v.x);r.x1=Math.max(r.x1,v.x);r.z0=Math.min(r.z0,v.z);r.z1=Math.max(r.z1,v.z);r.y1=Math.max(r.y1,v.y);}return r.n?r:null;};
+    const hp=wp('hips'),sp=wp('spine2'),hd=wp('head'),nk=wp('neck')||hd;if(!hp||!sp||!hd)return null;
+    const parts={};const put=(bk,mat,geo,x,y,z,rx,ry,rz,op)=>{const b=bone(bk);if(!b)return;const key=bk+'|'+mat+'|'+(op?1:0);
+      const inv=new THREE.Matrix4().copy(b.matrixWorld).invert();(parts[key]=parts[key]||[]).push([geo,inv.multiply(M4(x,y,z,ry||0,rx||0,rz||0))]);};
+    // torso
+    const tTop=nk.y-.04,tBot=hp.y+.1,yc=tBot+(tTop-tBot)*.52,h=(tTop-tBot)*.62;
+    const ch=slice(yc-.06,yc+.06,v=>Math.abs(v.x)<.24);if(!ch)return null;
+    const zF=ch.z1,zB=ch.z0,xh=Math.min(.22,Math.max(ch.x1,-ch.x0)),zm=(zF+zB)/2;
+    put('spine2','fab',roundBoxGeo(xh*1.55,h,.055,.018,3),0,yc,zF+.018);
+    put('spine2','fab',roundBoxGeo(xh*1.55,h,.05,.018,3),0,yc,zB-.016);
+    [-1,1].forEach(s=>put('spine2','fab',roundBoxGeo(.05,h*.55,(zF-zB)*.78,.016,2),s*(xh+.012),yc-h*.12,zm));
+    [-1,0,1].forEach(k=>{put('spine2','dark',roundBoxGeo(.072,.135,.05,.014,3),k*.084,yc-h*.2,zF+.07);put('spine2','metal',new THREE.BoxGeometry(.05,.05,.026),k*.084,yc-h*.2+.085,zF+.068);});
+    put('spine2','dark',roundBoxGeo(.16,.07,.035,.012,2),0,yc+h*.24,zF+.06);                       // admin pouch
+    put('spine2','fab',roundBoxGeo(xh*1.3,h*1.04,.075,.03,3),0,yc+.01,zB-.07,0,0,0,true);          // hydration pack
+    put('spine2','dark',roundBoxGeo(.065,.16,.07,.014,2),xh+.045,yc-.02,zm-.05,0,0,0,true);        // radio
+    put('spine2','metal',new THREE.CylinderGeometry(.004,.006,.38,6),xh+.06,yc+.25,zm-.07,0,0,-.08,true);
+    // belt and pouches
+    const hs=slice(hp.y-.03,hp.y+.09,v=>Math.abs(v.x)<.25);
+    if(hs){const hx=Math.max(hs.x1,-hs.x0)+.012,hz=(hs.z1-hs.z0)/2+.012,hzm=(hs.z1+hs.z0)/2;
+      put('hips','dark',new THREE.CylinderGeometry(1,1,.055,32,1,true).scale(hx,1,hz),0,hp.y+.04,hzm);
+      [-1,1].forEach(s=>put('hips','dark',roundBoxGeo(.085,.1,.05,.014,2),s*hx*.72,hp.y+.0,hzm+hz*.72,0,s*.5));
+      put('hips','dark',roundBoxGeo(.12,.09,.05,.014,2),0,hp.y+.01,hzm-hz-.01);}
+    // drop-leg holster on the right thigh (the character's right is -x)
+    const ru=wp('rUp');if(ru){const th=slice(ru.y-.26,ru.y-.16,v=>v.x<0&&v.x>ru.x-.16);if(th){const tz=(th.z0+th.z1)/2;
+      put('rUp','dark',roundBoxGeo(.055,.2,.12,.016,2),th.x0-.03,ru.y-.21,tz);put('rUp','metal',roundBoxGeo(.03,.09,.035,.008,2),th.x0-.035,ru.y-.08,tz+.02,-.25);
+      put('rUp','dark',new THREE.BoxGeometry(.012,.03,.13),th.x0-.005,ru.y-.27,tz);}}
+    // knee pads
+    for(const [k,s] of [['lLeg',1],['rLeg',-1]]){const kn=wp(k);if(!kn)continue;const ks=slice(kn.y-.05,kn.y+.05,v=>Math.abs(v.x-kn.x)<.11);if(!ks)continue;
+      put(k,'dark',roundBoxGeo(.11,.13,.05,.02,3),kn.x,kn.y-.03,ks.z1+.012);}
+    // helmet: NVG mount and folded tubes, counterweight, headset
+    const he=slice(hd.y,hd.y+.42,v=>Math.abs(v.x)<.2);
+    if(he){const top=he.y1,front=slice(top-.11,top-.05,v=>Math.abs(v.x)<.05),back=slice(top-.16,top-.1,v=>Math.abs(v.x)<.05);
+      const fz=front?front.z1:he.z1,bz=back?back.z0:he.z0,ex=Math.max(he.x1,-he.x0),cy=(hd.y+top)/2;
+      put('head','metal',roundBoxGeo(.05,.045,.03,.008,2),0,top-.08,fz+.01);
+      [-1,1].forEach(s=>put('head','metal',new THREE.CylinderGeometry(.016,.018,.05,14),s*.022,top-.055,fz+.035,-1.1));   // tubes folded up against the helmet front
+      put('head','dark',roundBoxGeo(.1,.065,.04,.014,2),0,top-.13,bz-.012);
+      [-1,1].forEach(s=>put('head','dark',new THREE.CylinderGeometry(.034,.036,.024,18).rotateZ(Math.PI/2),s*(ex+.006),cy-.03,(he.z0+he.z1)/2+.005));
+    }
+    C.kit=Object.keys(parts).map(key=>{const [b,m,op]=key.split('|');return {bone:b,mat:m,opOnly:op==='1',geo:geoMerge(parts[key])};});
+  }catch(err){console.warn('kit',err);C.kit=null;}
+  return C.kit;
+}
+function kitMat(kind,tint){
+  return cached('kit_'+kind+'_'+tint,()=>{
+    if(kind==='metal')return new THREE.MeshStandardMaterial({color:0x2a2b2d,roughness:.42,metalness:.65});
+    const cam=camoFor(tint),pal=new THREE.Color(cam.pal.vestDark);
+    if(kind==='dark')return new THREE.MeshStandardMaterial({color:pal.clone().multiplyScalar(.7),roughness:.9,normalMap:fabricNormal,normalScale:new THREE.Vector2(.7,.7),side:THREE.DoubleSide});
+    const m=new THREE.MeshStandardMaterial({map:cam.map,normalMap:fabricNormal,normalScale:new THREE.Vector2(.8,.8),roughness:.93});return m;});
+}
+function fitKit(e,C,B){
+  const kit=kitFor(C);if(!kit)return;const op=C!==CHAR;
+  for(const it of kit){if(op&&it.opOnly)continue;const b=B[it.bone];if(!b)continue;
+    const m=new THREE.Mesh(it.geo,kitMat(it.mat,enemyTint));m.castShadow=true;m.receiveShadow=true;m.frustumCulled=false;b.add(m);}
+}
 const hitMat=new THREE.MeshBasicMaterial({visible:false});
 function buildSkinnedSoldier(e){
   const root=new THREE.Group(),vis=new THREE.Group();root.add(vis);
@@ -8170,6 +8238,7 @@ function buildSkinnedSoldier(e){
     const one=m=>{const c=m.clone();if(skin&&m===CHAR.bodyMat)c.map=skin;e.mats.push(c);if(m.userData&&m.userData.opMirage){mirageMats.push({m:c,visor:!!m.userData.visor});if(mirageMats.length>160)mirageMats.splice(0,mirageMats.length-160);}return c;};
     o.material=Array.isArray(o.material)?o.material.map(one):one(o.material);});
   const B={};for(const k in C.bones)B[k]=model.getObjectByName(C.bones[k]);
+  try{fitKit(e,C,B);}catch(err){console.warn('fitKit',err);}
   // hitboxes: capsules from each bone to its child, in that bone's own units
   root.updateMatrixWorld(true);
   const ws=new V3();
@@ -8228,7 +8297,8 @@ function ikArm(a,b,c,target,pole){
 const GRIP_R=new V3(0,-.09,.1),GRIP_L=new V3(0,-.03,-.33);
 function poseSkinned(e,dt,frus){
   const s=e.sk,B=s.B,A=s.A;
-  if(e.dead&&e.deathT>1.2){if(!s.frozen){s.frozen=true;}return;}   // settled corpses keep their last pose
+  if(e.dead&&e.deathT>1.6){if(!s.frozen){s.frozen=true;}return;}   // settled corpses keep their last pose
+  if(e.hitK)e.hitK=Math.max(0,e.hitK-dt*5.5);
   // locomotion blend
   const loc=e.dead?0:e.amp,walkW=loc*clamp((.85-s.speedK)/.3,0,1),runW=loc-walkW;
   A.idle.setEffectiveWeight(1-loc);A.walk.setEffectiveWeight(walkW);A.run.setEffectiveWeight(runW);
@@ -8243,7 +8313,7 @@ function poseSkinned(e,dt,frus){
   e.g.updateMatrixWorld(true);
   const mw=e.g.matrixWorld.elements;_ax.set(-mw[0],-mw[1],-mw[2]).normalize();_up.set(mw[4],mw[5],mw[6]).normalize();_fw.set(mw[8],mw[9],mw[10]).normalize();
   // crouch: drop the hips and fold the legs so the feet stay put (one bend per joint, refreshed once)
-  const ck=e.crouchK||0,aim=e.dead?0:(e.aimK||0),pitch=e.rig.torso.rotation.x;
+  const dk=e.dead?Math.min(1,e.deathT*3.2):0,ck=Math.max(e.crouchK||0,dk*.9),aim=e.dead?0:(e.aimK||0),pitch=e.rig.torso.rotation.x;
   s.vis.position.y=-.36*ck;
   let bent=false;
   if(ck>.01){const th=Math.acos(clamp(1-.36*ck/.9,-1,1));
@@ -8255,6 +8325,10 @@ function poseSkinned(e,dt,frus){
     for(const b of sp)rotAxis(b,_ax,-pitch*aim/sp.length);
     rotAxis(B.neck||B.head,_ax,pitch*aim*.25);bent=true;
   }
+  // shot: the torso jerks back and twists, the head snaps (harder on a headshot)
+  if(!e.dead&&e.hitK>.01){const hk=e.hitK*e.hitK;rotAxis(B.spine2,_ax,.34*hk);rotAxis(B.spine2,_up,.38*hk*(e.hitTw||0));if(B.head)rotAxis(B.head,_ax,(e.hitHead?.75:.18)*hk);bent=true;}
+  // dying: the body goes slack, the spine folds the way it is falling and the head lolls
+  if(dk>.01){const fs=e.fallSign||1;rotAxis(B.spine2,_ax,.35*dk*fs);rotAxis(B.spine2,_up,.25*dk*(e.fallRoll||0));if(B.head)rotAxis(B.head,_ax,.55*dk*fs);bent=true;}
   if(bent)s.model.updateMatrixWorld(true);
   // rifle: shouldered in front of the right shoulder while aiming, slung across the chest otherwise
   B.rArm.getWorldPosition(_p1);B.spine2.getWorldPosition(_p2);
@@ -8275,6 +8349,7 @@ function poseSkinned(e,dt,frus){
   _lrM.makeBasis(_bx,_ly,_lz);_lrQ.setFromRotationMatrix(_lrM);
   _aimQ.setFromEuler(_aimE.set(-pa,Math.PI,0));
   rf.quaternion.slerpQuaternions(_lrQ,_aimQ,aim);
+  if(e.dead){const dd=Math.min(1,e.deathT*2.2);_tg.set(.18,.55,.22);rf.position.lerp(_tg,dd);_aimQ.setFromEuler(_aimE.set(-Math.PI/2,0,.5));rf.quaternion.slerp(_aimQ,dd);}
   rf.updateMatrixWorld(true);
   if(!onScreen||far)return;
   // hands onto the rifle (blended in with the aim weight; full clip arms while sprinting with it slung)
@@ -9303,8 +9378,10 @@ function updateEnemy(e,dt){
       if(e.pos.y<=fy&&e.fling.y<0){e.pos.y=fy;e.fling=null;}
     }
     if(e.poolT>0&&!e.fling){e.poolT-=dt;if(e.poolT<=0)bloodPool(e.pos.x-Math.sin(e.yaw)*.85,e.pos.z-Math.cos(e.yaw)*.85);}
+    if(e.fallSign===undefined){const dx=player.pos.x-e.pos.x,dz=player.pos.z-e.pos.z;e.fallSign=(Math.sin(e.yaw)*dx+Math.cos(e.yaw)*dz)>0?1:-1;e.fallRoll=(rand()-.5)*1.2;}
     const k=Math.min(1,e.deathT*(e.flung?3.5:2.6)),ease=k*k*(3-2*k);
-    e.g.rotation.set(-ease*Math.PI/2,e.yaw,0,'YXZ');
+    if(e.sk&&!e.flung){const k2=Math.min(1,Math.max(0,e.deathT-.2)*2.3),ea=k2*k2*(3-2*k2);e.g.rotation.set(-(e.fallSign||1)*ea*Math.PI/2,e.yaw+(e.fallRoll||0)*.3*ea,(e.fallRoll||0)*.35*ea,'YXZ');}
+    else e.g.rotation.set(-ease*Math.PI/2,e.yaw,0,'YXZ');
     const r=e.rig;
     r.shL.rotation.x=lerp(r.poseL.x,-2.6,ease);r.shR.rotation.x=lerp(r.poseR.x,-2.4,ease);
     r.elL.rotation.x=lerp(r.poseL.el,-.2,ease);r.elR.rotation.x=lerp(r.poseR.el,-.3,ease);
@@ -9392,7 +9469,7 @@ function damageEnemy(e,dmg,head,opt){
   if(!remote)showDamage(e,opt.point||new V3(e.pos.x,e.pos.y+1.9,e.pos.z),dmg,head,e.hp-dmg<=0);
   e.lastHit=time;
   if(!remote){intel.pos.copy(player.pos);intel.t=time;e.lastSeen=player.pos.clone();}
-  e.hp-=dmg;e.hurtT=.08;e.alert=true;
+  e.hp-=dmg;e.hurtT=.08;e.alert=true;e.hitK=head?1.25:Math.min(1,.55+dmg/90);e.hitTw=(rand()-.5)*2;e.hitHead=head?1:0;
   if(!remote){hits++;if(settings.hitSound)sfxTone(head?1900:1300,.05,.12,'square');}
   if(e.hp<=0&&remote){
     e.dead=true;e.flash.visible=false;e.mats.forEach(m=>m.emissive.setHex(0));e.poolT=.9;
@@ -11893,7 +11970,7 @@ function predictKill(e,opt){
   if(opt.explosive&&opt.from){const away=new V3(e.pos.x-opt.from.x,0,e.pos.z-opt.from.z);if(away.lengthSq()<1e-4)away.set(rand()-.5,0,rand()-.5);away.normalize();e.yaw=Math.atan2(-away.x,-away.z);e.fling=away.multiplyScalar(5+rand()*3);e.fling.y=4.5+rand()*2;e.flung=true;}
 }
 function unpredictKill(e){
-  e.dead=false;e.predDead=false;e.deathT=0;e.fling=null;e.flung=false;e.poolT=0;
+  e.dead=false;e.predDead=false;e.deathT=0;e.fling=null;e.flung=false;e.fallSign=undefined;e.hitK=0;e.poolT=0;
   e.pos.y=terrainH(e.pos.x,e.pos.z);e.g.rotation.set(0,e.yaw,0);
 }
 function mpPvpHit(a,dmg,head,point){
