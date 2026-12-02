@@ -1,4 +1,4 @@
-<!doctype html><html><head><title>Dustline</title><script>window.DUSTLINE_BUILD="5ebd3d7b6244";</script><script src="config.js?v=5ebd3d7b6244"></script><script src="vendor/firebase-app-compat.js"></script><script src="vendor/firebase-auth-compat.js"></script><script src="rest-db.js?v=5ebd3d7b6244"></script><script src="claude-shim.js?v=5ebd3d7b6244"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><title>Dustline</title><script>window.DUSTLINE_BUILD="d1fe5c50ea0f";</script><script src="config.js?v=d1fe5c50ea0f"></script><script src="vendor/firebase-app-compat.js"></script><script src="vendor/firebase-auth-compat.js"></script><script src="rest-db.js?v=d1fe5c50ea0f"></script><script src="claude-shim.js?v=d1fe5c50ea0f"></script><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
 /* ---------- Holo lobby: a blue holographic HUD skin for the home screen ----------
    Thin cyan line-work, glowing edges and slow rotating rings, kept to the edges and behind the operator so the
@@ -6295,6 +6295,7 @@ function spawnVehicle(kind,x,z,yaw,raid){
 function clearVehicles(){
   if(VEH.drive)vehExit(true);
   for(const v of VEH.list){scene.remove(v.g);const i=solids.indexOf(v.solid);if(i>=0)solids.splice(i,1);const j=obstacleMeshes.indexOf(v.mdl.hb);if(j>=0)obstacleMeshes.splice(j,1);}
+  for(const v of VEH.list)if(v.voice&&actx){vaKill(v.voice,false);v.voice=null;}
   VEH.list.length=0;VEH.drive=null;VEH.raidT=0;vehEngine(0,0,false);
   if(VEH.hud)VEH.hud.hidden=true;
 }
@@ -6341,7 +6342,7 @@ function vehSim(v,dt,thr,str,brake){
     v.yaw+=(fwd*Math.tan(v.steer)/K.wb)*dt*(brake&&Math.abs(fwd)>6?1.35:1);
   }else{fwd*=1-dt*.05;}
   const nfx=-Math.sin(v.yaw),nfz=-Math.cos(v.yaw),nrx=Math.cos(v.yaw),nrz=-Math.sin(v.yaw);
-  v.vx=nfx*fwd+nrx*lat;v.vz=nfz*fwd+nrz*lat;v.v=fwd;
+  v.vx=nfx*fwd+nrx*lat;v.vz=nfz*fwd+nrz*lat;v.v=fwd;v.thr=thr;v.brk=brake;v.latV=lat;
   v.x+=v.vx*dt;v.z+=v.vz*dt;
   // bounds
   const E=DRIVE.ext-2.5;if(Math.abs(v.x)>E||Math.abs(v.z)>E){v.x=clamp(v.x,-E,E);v.z=clamp(v.z,-E,E);vehBump(v,Math.abs(fwd)*.6,null);v.vx*=-.25;v.vz*=-.25;}
@@ -6510,7 +6511,7 @@ function vehBlast(pos,R,DM){
     if(v.hp<=0)vehDestroy(v);}}
 }
 function vehDestroy(v){
-  if(v.dead)return;v.dead=true;v.hp=0;v.burnT=40;
+  if(v.dead)return;v.dead=true;v.hp=0;v.burnT=40;if(v.voice&&actx){vaKill(v.voice,false);v.voice=null;}
   const p=new V3(v.x,v.y+1,v.z);
   if(v===VEH.drive){vehExit(true);hurtPlayer(140,p);}
   for(const e of v.crew)if(!e.dead&&e.riding===v){e.riding=null;damageEnemy(e,9999,false,{point:p.clone(),explosive:true,from:p});}
@@ -6528,21 +6529,145 @@ function vehDamageFx(v,dt){
   if(v.dead||k>.8)addSprite(p.clone().add(new V3(0,-.2,0)),fireTex,0xff8a30,.4,1.4,.35,new V3(0,1.4,0),true,.9);
 }
 // engine note: two detuned saws through a low-pass, pitch and growl follow speed and throttle
-function vehEngine(rpm,thr,on){
-  if(!actx)return;
-  if(on&&!VEH.eng){
-    const o1=actx.createOscillator(),o2=actx.createOscillator(),f=actx.createBiquadFilter(),g=actx.createGain();
-    o1.type='sawtooth';o2.type='square';o2.detune.value=-1200+7;f.type='lowpass';f.frequency.value=400;g.gain.value=0;
-    o1.connect(f);o2.connect(f);f.connect(g);g.connect(master);o1.start();o2.start();VEH.eng={o1,o2,f,g};
-  }
-  if(!VEH.eng)return;
-  const t=actx.currentTime,E=VEH.eng;
-  if(!on){E.g.gain.setTargetAtTime(0,t,.08);const e=E;setTimeout(()=>{try{e.o1.stop();e.o2.stop();}catch(x){}},400);VEH.eng=null;return;}
-  const base=VEH.drive&&VEH.drive.kind==='snowmobile'?70:VEH.drive&&VEH.drive.kind==='tug'?42:48;
-  const gearR=(rpm*4)%1,f0=base+rpm*120+gearR*50;
-  E.o1.frequency.setTargetAtTime(f0,t,.05);E.o2.frequency.setTargetAtTime(f0*1.002,t,.05);
-  E.f.frequency.setTargetAtTime(300+thr*900+rpm*600,t,.06);E.g.gain.setTargetAtTime(.05+thr*.05+rpm*.03,t,.05);
+/* ---------- Vehicle audio ----------
+   Each engine is synthesised from its firing frequency (rpm x cylinders), with a harmonic recipe per engine: the
+   buggy's raspy four, the pickup's lumpy V8 (strong half-orders), the snowmobile's buzzy two-stroke, the tug's
+   clattering diesel. A drivetrain model turns road speed into rpm through real gear ratios, so you hear it pull
+   through the gears, drop on each upshift, bounce off the limiter in the air and burble and pop when you lift.
+   Load opens a filter and drives a soft clipper (it gets harsher on throttle), intake and exhaust noise ride on
+   top. Under it: tyre roll that changes with the surface (sand, gravel, snow, asphalt), gravel spray or tyre squeal
+   when the car slides, and wind at speed. Starting up cranks and catches; getting out winds it down. Raider
+   vehicles carry their own engines, panned and fading with distance. */
+const ENG={
+  buggy:{cyl:4,two:false,idle:900,red:7600,gears:[3.6,2.3,1.6,1.2,.95],fin:13.3,wr:.52,h:[1,.75,.5,.42,.3,.22,.16,.1],half:.15,bright:1.15,vol:1,pop:1},
+  pickup:{cyl:8,two:false,idle:650,red:5600,gears:[3.0,1.9,1.35,1.0,.78],fin:11.3,wr:.47,h:[1,.55,.35,.3,.18,.12,.08],half:.55,bright:.8,vol:1.1,pop:.7},
+  snowmobile:{cyl:2,two:true,idle:1500,red:8400,cvt:true,wr:.3,h:[1,.9,.7,.6,.5,.42,.35,.3,.24,.2],half:.05,bright:1.4,vol:.85,pop:.3},
+  tug:{cyl:4,two:false,idle:780,red:2700,gears:[3.2,1.8,1.0],fin:5.6,wr:.33,h:[1,.6,.5,.25,.2,.15],half:.25,bright:.7,vol:.9,pop:0,diesel:true}
+};
+const VA={voices:[],noise:null,brown:null};
+function vaBrown(){
+  if(VA.brown)return VA.brown;const n=actx.sampleRate*2,b=actx.createBuffer(1,n,actx.sampleRate),d=b.getChannelData(0);let last=0;
+  for(let i=0;i<n;i++){last=(last+.02*(rand()*2-1))/1.02;d[i]=last*3.5;}return VA.brown=b;
 }
+function vaShaper(k){const n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(x*k)/Math.tanh(k);}return c;}
+function vaNoise(dest,type,f,q,brown){const s=actx.createBufferSource();s.buffer=brown?vaBrown():noiseBuf;s.loop=true;s.playbackRate.value=.9+rand()*.2;
+  const fl=actx.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q||1;const g=actx.createGain();g.gain.value=0;s.connect(fl);fl.connect(g);g.connect(dest);s.start(0,rand());return{s,f:fl,g};}
+function vaVoice(kind,player,warm){
+  const E=ENG[kind],t=actx.currentTime,out=actx.createGain();out.gain.value=0;
+  const pan=actx.createStereoPanner?actx.createStereoPanner():null;
+  if(pan){out.connect(pan);pan.connect(master);}else out.connect(master);
+  // engine core: one oscillator per harmonic family through a load-driven filter and soft clipper
+  const sh=actx.createWaveShaper();sh.curve=vaShaper(1.2);sh.oversample='2x';
+  const lp=actx.createBiquadFilter();lp.type='lowpass';lp.Q.value=.9;lp.frequency.value=600;
+  const pre=actx.createGain();pre.gain.value=.5;
+  const real=new Float32Array(E.h.length+1),imag=new Float32Array(E.h.length+1);E.h.forEach((a,i)=>{imag[i+1]=a*(i%2?.9:1);real[i+1]=a*.15*(i%3?1:-1);});
+  const o1=actx.createOscillator();o1.setPeriodicWave(actx.createPeriodicWave(real,imag));
+  const oH=actx.createOscillator();oH.type='sine';const gH=actx.createGain();gH.gain.value=E.half*.6;   // half-order lope
+  const o3=actx.createOscillator();o3.type='sawtooth';const g3=actx.createGain();g3.gain.value=.12*E.bright; // upper rasp
+  o1.connect(pre);oH.connect(gH);gH.connect(pre);o3.connect(g3);g3.connect(pre);pre.connect(sh);sh.connect(lp);lp.connect(out);
+  [o1,oH,o3].forEach(o=>{o.frequency.value=40;o.start(t);});
+  // exhaust and intake noise
+  const exh=vaNoise(out,'bandpass',300,1.4,true),intk=vaNoise(out,'bandpass',900,.8,false);
+  // diesel clatter: a square tick train through a high-pass
+  let clat=null;if(E.diesel){const o=actx.createOscillator();o.type='square';const hp=actx.createBiquadFilter();hp.type='highpass';hp.frequency.value=2200;const g=actx.createGain();g.gain.value=0;o.connect(hp);hp.connect(g);g.connect(out);o.start(t);clat={o,g};}
+  const V={kind,E,out,pan,lp,sh,pre,o1,oH,o3,g3,exh,intk,clat,rpm:E.idle,gear:0,shiftT:0,popT:0,startT:player&&!warm?0:9,player,dead:false,lim:0};
+  if(player){
+    const bus=actx.createGain();bus.gain.value=0;bus.connect(master);V.road=vaNoise(bus,'bandpass',500,.8,false);V.roll=vaNoise(bus,'lowpass',260,.7,true);
+    V.skid=vaNoise(bus,'bandpass',1700,9,false);V.spray=vaNoise(bus,'bandpass',900,1,false);V.wind=vaNoise(bus,'highpass',900,.5,false);V.bus=bus;
+    bus.gain.setTargetAtTime(1,t,.2);
+    // starter motor
+    if(!warm){
+    const st=actx.createOscillator();st.type='sawtooth';st.frequency.value=150;const sl=actx.createBiquadFilter();sl.type='lowpass';sl.frequency.value=900;const sg=actx.createGain();
+    sg.gain.setValueAtTime(0,t);sg.gain.linearRampToValueAtTime(.06,t+.05);sg.gain.setValueAtTime(.06,t+.5);sg.gain.linearRampToValueAtTime(0,t+.62);
+    const tr=actx.createOscillator();tr.frequency.value=11;const tg=actx.createGain();tg.gain.value=40;tr.connect(tg);tg.connect(st.frequency);
+    st.connect(sl);sl.connect(sg);sg.connect(master);st.start(t);tr.start(t);st.stop(t+.7);tr.stop(t+.7);}
+  }
+  VA.voices.push(V);return V;
+}
+function vaKill(V,soft){
+  if(!V||V.dead)return;V.dead=true;const t=actx.currentTime,T=soft?.7:.08;
+  V.out.gain.cancelScheduledValues(t);V.out.gain.setTargetAtTime(0,t,T/3);
+  if(soft){[V.o1,V.oH,V.o3].forEach(o=>{o.frequency.cancelScheduledValues(t);o.frequency.setTargetAtTime(8,t,.25);});}
+  if(V.bus)V.bus.gain.setTargetAtTime(0,t,.1);
+  setTimeout(()=>{try{[V.o1,V.oH,V.o3].forEach(o=>o.stop());[V.exh,V.intk,V.road,V.roll,V.skid,V.spray,V.wind].forEach(n=>n&&n.s.stop());if(V.clat)V.clat.o.stop();}catch(e){}},T*1000+400);
+  VA.voices=VA.voices.filter(x=>x!==V);
+}
+function vaPop(V,k){   // a decel pop / backfire through the exhaust
+  const t=actx.currentTime,s=actx.createBufferSource();s.buffer=noiseBuf;const f=actx.createBiquadFilter();f.type='bandpass';f.frequency.value=700+rand()*1500;f.Q.value=1.2;
+  const g=actx.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.12*k,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+.05+rand()*.05);
+  s.connect(f);f.connect(g);g.connect(V.pan||master);s.start(t,rand()*.8);s.stop(t+.12);
+}
+// rpm from the drivetrain: wheel speed x gear x final drive, with clutch slip when slow, a free-revving engine in the air,
+// and a CVT for the snowmobile
+function vaRpm(V,v,dt){
+  const E=V.E,ws=Math.abs(v.v),thr=Math.max(0,v.thr||0)+(v.thr<0&&v.v>-.5?0:0),rev=v.thr<0&&v.v<.5;
+  let target;
+  if(E.cvt){target=(v.thr>0||rev)?Math.max(E.idle+Math.abs(v.thr)*3800,5200+ws/v.K.maxV*3000):Math.max(E.idle,1500+ws/v.K.maxV*2400);}
+  else{
+    const wheelRpm=ws/(2*Math.PI*E.wr)*60,ratio=(rev?3.4:E.gears[V.gear])*E.fin;let r=wheelRpm*ratio;
+    if(!rev){
+      if(V.shiftT<=0){if(r>E.red*.9&&V.gear<E.gears.length-1&&thr>.3){V.gear++;V.shiftT=.22;}else if(V.gear>0&&r<E.red*.36){V.gear--;V.shiftT=.15;}}
+    }
+    const slip=E.idle+Math.abs(v.thr)*E.red*.42*(1-Math.min(1,ws/6));
+    target=Math.max(r,ws<6?slip:E.idle);
+    if(v.air&&thr>.2)target=E.red*1.02;
+  }
+  V.shiftT-=dt;
+  const tau=V.shiftT>0?.06:(target>V.rpm?.09:.16);
+  V.rpm+=(target-V.rpm)*Math.min(1,dt/tau);
+  if(V.rpm>E.red){V.lim=(V.lim+dt*28)%1;if(V.lim<.35)V.rpm=E.red*.97;}
+  return V.rpm;
+}
+function vaUpdateVoice(V,v,dt,gainMul,panV){
+  const E=V.E,t=actx.currentTime;
+  let rpm=vaRpm(V,v,dt);
+  // start-up: crank, catch with a flare, settle
+  if(V.player&&V.startT<1.4){V.startT+=dt;const s=V.startT;rpm=s<.55?140+90*Math.sin(s*60):E.idle*(1+.9*Math.exp(-(s-.55)*5)*Math.min(1,(s-.55)*12));}
+  const load=V.shiftT>0?0:clamp(Math.abs(v.thr||0),0,1),r=rpm/E.red;
+  const f0=rpm/60*(E.two?E.cyl:E.cyl/2);
+  V.o1.frequency.setTargetAtTime(f0,t,.012);V.oH.frequency.setTargetAtTime(f0*.5,t,.012);V.o3.frequency.setTargetAtTime(f0*2.001,t,.012);
+  V.lp.frequency.setTargetAtTime(Math.min(9000,(260+f0*3.2+load*2400*E.bright+r*1600)),t,.03);
+  V.pre.gain.setTargetAtTime(.35+load*.65,t,.03);V.g3.gain.setTargetAtTime((.05+load*.14)*E.bright,t,.04);
+  V.exh.f.frequency.setTargetAtTime(Math.max(60,f0*1.5),t,.03);V.exh.g.gain.setTargetAtTime((.05+load*.22+r*.1)*E.vol,t,.04);
+  V.intk.f.frequency.setTargetAtTime(500+r*2200,t,.04);V.intk.g.gain.setTargetAtTime(load*r*.06,t,.05);
+  if(V.clat){V.clat.o.frequency.setTargetAtTime(f0,t,.02);V.clat.g.gain.setTargetAtTime(.012+load*.02,t,.05);}
+  const starting=V.player&&V.startT<.55;
+  V.out.gain.setTargetAtTime(starting?0:(.07+load*.06+r*.05)*2.4*E.vol*gainMul,t,.05);
+  if(V.pan&&panV!==undefined)V.pan.pan.setTargetAtTime(panV,t,.05);
+  // lift-off pops and crackle at high rpm
+  if(E.pop&&load<.05&&rpm>E.red*.45&&!starting){V.popT-=dt;if(V.popT<=0){V.popT=.04+rand()*.18;if(rand()<.55*E.pop)vaPop(V,gainMul*E.pop);}}
+  // tyres, surface and wind (driver only)
+  if(V.road){
+    const sp=Math.hypot(v.vx,v.vz),k=clamp(sp/v.K.maxV,0,1),onRoad=DRIVE.on&&roadDist(v.x,v.z)<.5,id=DRIVE.id,ground=v.air?0:1;
+    const surf=v.kind==='snowmobile'?'snow':onRoad?(id==='timber'?'gravel':id==='frost'?'snow':'tarmac'):(id==='compound'?'sand':id==='frost'?'snow':id==='concourse'?'tarmac':'gravel');
+    const rf={tarmac:[380,.6,.05],sand:[520,.7,.09],gravel:[1100,.9,.11],snow:[1900,1.1,.08]}[surf];
+    V.road.f.frequency.setTargetAtTime(rf[0]*(.7+k*.6),t,.1);V.road.f.Q.value=rf[1];
+    const grit=surf==='gravel'||surf==='sand'?.6+rand()*.8:1;
+    V.road.g.gain.setTargetAtTime(ground*rf[2]*Math.min(1,sp/4)*(.4+k)*grit,t,.04);
+    V.roll.g.gain.setTargetAtTime(ground*Math.min(1,sp/3)*(.04+k*.08),t,.1);
+    const slide=clamp((Math.abs(v.latV||0)-2)/6,0,1)+(v.brk&&sp>6?.5:0);
+    const squeal=surf==='tarmac'&&v.kind!=='snowmobile';
+    V.skid.g.gain.setTargetAtTime(ground*(squeal?slide*.09:0),t,.05);V.skid.f.frequency.setTargetAtTime(1500+rand()*300,t,.02);
+    V.spray.g.gain.setTargetAtTime(ground*(squeal?0:slide*.14*(.6+rand()*.8)),t,.03);
+    V.wind.g.gain.setTargetAtTime(k*k*.06,t,.2);V.wind.f.frequency.setTargetAtTime(700+k*1400,t,.2);
+  }
+}
+// called every frame: the driver's engine plus the two nearest raider engines
+function vehAudio(dt){
+  if(!actx||!master)return;
+  const D=VEH.drive;
+  if(D&&!D.dead){if(!VEH.voice||VEH.voice.dead||VEH.voice.kind!==D.kind){if(VEH.voice)vaKill(VEH.voice,true);VEH.voice=vaVoice(D.kind,true,D._started);D._started=true;}
+    vaUpdateVoice(VEH.voice,D,dt,VEH.fp?.85:1,0);}
+  else if(VEH.voice){vaKill(VEH.voice,true);VEH.voice=null;}
+  // raider vehicles with a living driver, nearest first
+  const cx=camera.position.x,cz=camera.position.z,ry=yaw,rx=Math.cos(ry),rz=-Math.sin(ry);
+  const live=VEH.list.filter(v=>v!==D&&!v.dead&&v.raidOwner&&v.crew.some(e=>!e.dead&&e.riding===v)).map(v=>[v,Math.hypot(v.x-cx,v.z-cz)]).filter(a=>a[1]<110).sort((a,b)=>a[1]-b[1]).slice(0,2);
+  for(const [v] of live)if(!v.voice||v.voice.dead)v.voice=vaVoice(v.kind,false);
+  for(const v of VEH.list){if(v.voice&&!v.voice.dead&&!live.some(a=>a[0]===v)){vaKill(v.voice,false);v.voice=null;}}
+  for(const [v,d] of live){const dx=(v.x-cx)/(d||1),dz=(v.z-cz)/(d||1);vaUpdateVoice(v.voice,v,dt,clamp(1.6/(1+d/10),0,1.3),clamp(dx*rx+dz*rz,-1,1)*.85);}
+}
+function vehEngine(rpm,thr,on){if(!on&&VEH.voice&&actx){vaKill(VEH.voice,true);VEH.voice=null;}}
+
 function vehThud(k){try{sfxBoom(.12+k*.4);}catch(e){}}
 /* ---------- Raider vehicles ---------- */
 // a raider vehicle drives in along a spoke road toward the gate nearest you; outside the walls it hunts you
@@ -6616,6 +6741,7 @@ function vehCrewPre(){for(const v of VEH.list)for(const e of v.crew){if(e.dead||
 function vehCrewPost(){for(const v of VEH.list)for(const e of v.crew){if(e.riding!==v)continue;if(e.dead){e.riding=null;e.fling=new V3(v.vx*.6,3,v.vz*.6);continue;}vehSeatCrew(v,e);}}
 function updateVehicles(dt){
   if(PUMPS.length)updatePumps(dt);
+  try{vehAudio(dt);}catch(e){}
   if(!VEH.list.length)return;
   for(const v of VEH.list){
     if(v===VEH.drive)continue;
@@ -12808,6 +12934,8 @@ function frame(){
   if(nowT-fpsLast>500){if(settings.showFps)setText('fps',Math.round(fpsN*1000/(nowT-fpsLast))+' FPS');fpsN=0;fpsLast=nowT;}
   pollPad(dt);
   if(state==='playing')update(dt);
+  else if(VA.voices.length&&actx){for(const V of VA.voices.slice()){vaKill(V,false);}VEH.voice=null;for(const v of VEH.list)v.voice=null;}
+  if(state==='playing'){}
   else if(mp&&mp.inGame&&state==='paused')mpBackground(dt);
   else if(state==='menu'&&titleOn){
     // title: low, slow cinematic sweep around the squad, centred
